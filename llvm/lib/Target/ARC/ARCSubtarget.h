@@ -29,13 +29,14 @@ class TargetMachine;
 
 class ARCSubtarget : public ARCGenSubtargetInfo {
   virtual void anchor();
+  // Features must be initialized before TargetLowering is constructed.
+  bool Xnorm = false;
+  bool IsARCompact = false;
+  ARCSubtarget &initializeSubtargetDependencies(StringRef CPU, StringRef FS);
   ARCInstrInfo InstrInfo;
   ARCFrameLowering FrameLowering;
   ARCTargetLowering TLInfo;
   std::unique_ptr<const SelectionDAGTargetInfo> TSInfo;
-
-  // ARC processor extensions
-  bool Xnorm = false;
 
 public:
   /// This constructor initializes the data members to match that
@@ -63,6 +64,7 @@ public:
   const SelectionDAGTargetInfo *getSelectionDAGInfo() const override;
 
   bool hasNorm() const { return Xnorm; }
+  bool isARCompact() const { return IsARCompact; }
 };
 
 } // end namespace llvm

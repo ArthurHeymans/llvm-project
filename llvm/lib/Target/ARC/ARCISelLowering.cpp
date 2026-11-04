@@ -136,10 +136,11 @@ ARCTargetLowering::ARCTargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::Constant, MVT::i32, Legal);
   setOperationAction(ISD::UNDEF, MVT::i32, Legal);
 
-  // Need multiplier
-  setOperationAction(ISD::MUL, MVT::i32, Legal);
-  setOperationAction(ISD::MULHS, MVT::i32, Legal);
-  setOperationAction(ISD::MULHU, MVT::i32, Legal);
+  // ARC600 does not have the ARCv2 MPY/MPYH/MPYHU instruction family.
+  auto MultiplyAction = Subtarget.isARCompact() ? Expand : Legal;
+  setOperationAction(ISD::MUL, MVT::i32, MultiplyAction);
+  setOperationAction(ISD::MULHS, MVT::i32, MultiplyAction);
+  setOperationAction(ISD::MULHU, MVT::i32, MultiplyAction);
   setOperationAction(ISD::LOAD, MVT::i32, Legal);
   setOperationAction(ISD::STORE, MVT::i32, Legal);
 
@@ -153,6 +154,7 @@ ARCTargetLowering::ARCTargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::FRAMEADDR, MVT::i32, Legal);
   // Custom lower global addresses.
   setOperationAction(ISD::GlobalAddress, MVT::i32, Custom);
+  setOperationAction(ISD::ConstantPool, MVT::i32, Custom);
 
   // Expand var-args ops.
   setOperationAction(ISD::VASTART, MVT::Other, Custom);
@@ -169,8 +171,9 @@ ARCTargetLowering::ARCTargetLowering(const TargetMachine &TM,
 
   // TODO: Predicate these with `options.hasBitScan() ? Legal : Expand`
   //       when the HasBitScan predicate is available.
-  setOperationAction(ISD::CTLZ, MVT::i32, Legal);
-  setOperationAction(ISD::CTTZ, MVT::i32, Legal);
+  auto BitScanAction = Subtarget.isARCompact() ? Expand : Legal;
+  setOperationAction(ISD::CTLZ, MVT::i32, BitScanAction);
+  setOperationAction(ISD::CTTZ, MVT::i32, BitScanAction);
 
   setOperationAction(ISD::READCYCLECOUNTER, MVT::i32, Legal);
   setOperationAction(ISD::READCYCLECOUNTER, MVT::i64,
@@ -194,7 +197,7 @@ SDValue ARCTargetLowering::LowerSELECT_CC(SDValue Op, SelectionDAG &DAG) const {
   assert(LHS.getValueType() == MVT::i32 && "Only know how to SELECT_CC i32");
   SDValue Cmp = DAG.getNode(ARCISD::CMP, dl, MVT::Glue, LHS, RHS);
   return DAG.getNode(ARCISD::CMOV, dl, TVal.getValueType(), TVal, FVal,
-                     DAG.getConstant(ArcCC, dl, MVT::i32), Cmp);
+                     DAG.getTargetConstant(ArcCC, dl, MVT::i32), Cmp);
 }
 
 SDValue ARCTargetLowering::LowerSIGN_EXTEND_INREG(SDValue Op,
@@ -753,6 +756,18 @@ SDValue ARCTargetLowering::LowerGlobalAddress(SDValue Op,
   return DAG.getNode(ARCISD::GAWRAPPER, dl, MVT::i32, GA);
 }
 
+SDValue ARCTargetLowering::LowerConstantPool(SDValue Op,
+                                           SelectionDAG &DAG) const {
+  const auto *CP = cast<ConstantPoolSDNode>(Op);
+  SDLoc DL(Op);
+  SDValue Address = CP->isMachineConstantPoolEntry()
+      ? DAG.getTargetConstantPool(CP->getMachineCPVal(), MVT::i32, CP->getAlign(),
+                                  CP->getOffset())
+      : DAG.getTargetConstantPool(CP->getConstVal(), MVT::i32, CP->getAlign(),
+                                  CP->getOffset());
+  return DAG.getNode(ARCISD::GAWRAPPER, DL, MVT::i32, Address);
+}
+
 static SDValue LowerVASTART(SDValue Op, SelectionDAG &DAG) {
   MachineFunction &MF = DAG.getMachineFunction();
   auto *FuncInfo = MF.getInfo<ARCFunctionInfo>();
@@ -771,6 +786,8 @@ SDValue ARCTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
   switch (Op.getOpcode()) {
   case ISD::GlobalAddress:
     return LowerGlobalAddress(Op, DAG);
+  case ISD::ConstantPool:
+    return LowerConstantPool(Op, DAG);
   case ISD::FRAMEADDR:
     return LowerFRAMEADDR(Op, DAG);
   case ISD::SELECT_CC:

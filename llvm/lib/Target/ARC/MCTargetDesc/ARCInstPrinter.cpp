@@ -11,6 +11,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "ARCInstPrinter.h"
+#include "ARCMCTargetDesc.h"
+#include "llvm/MC/MCSubtargetInfo.h"
 #include "MCTargetDesc/ARCInfo.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/MC/MCExpr.h"
@@ -100,7 +102,25 @@ void ARCInstPrinter::printRegName(raw_ostream &OS, MCRegister Reg) {
 void ARCInstPrinter::printInst(const MCInst *MI, uint64_t Address,
                                StringRef Annot, const MCSubtargetInfo &STI,
                                raw_ostream &O) {
-  printInstruction(MI, Address, O);
+  // The same halfword sign-extension encoding is named SEXW on ARCv1
+  // and SEXH on ARCv2. Keep its instruction semantics/encoding shared,
+  // but use the ISA-appropriate spelling for GNU assembly/disassembly.
+  const char *Mnemonic = nullptr;
+  if (STI.getFeatureBits()[ARC::FeatureARCompact]) {
+    switch (MI->getOpcode()) {
+    case ARC::SEXH_rr: Mnemonic = "sexw"; break;
+    case ARC::SEXH_f_rr: Mnemonic = "sexw.f"; break;
+    case ARC::GEN_SEXH_S: Mnemonic = "sexw_s"; break;
+    }
+  }
+  if (Mnemonic) {
+    O << '\t' << Mnemonic << '\t';
+    printOperand(MI, 0, O);
+    O << ", ";
+    printOperand(MI, 1, O);
+  } else {
+    printInstruction(MI, Address, O);
+  }
   printAnnotation(O, Annot);
 }
 

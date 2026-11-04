@@ -415,6 +415,9 @@ def : Pat<(ARCGAWrapper tglobaladdr:$addr),
 def : Pat<(ARCGAWrapper tjumptable:$addr),
            (MOV_rlimm tjumptable:$addr)>;
 
+def : Pat<(ARCGAWrapper tconstpool:$addr),
+           (MOV_rlimm tconstpool:$addr)>;
+
 
 // ---------------------------------------------------------------------------
 // Control flow instructions (branch, return, calls, etc).

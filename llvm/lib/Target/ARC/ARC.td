@@ -12,6 +12,10 @@ include "llvm/Target/Target.td"
 // ARC Subtarget features
 //===----------------------------------------------------------------------===//
 
+def FeatureARCompact
+    : SubtargetFeature<"arcompact", "IsARCompact", "true",
+                       "Use the ARC600-family ARCompact instruction subset.">;
+
 def FeatureNORM
     : SubtargetFeature<"norm", "Xnorm", "true",
                        "Enable support for norm instruction.">;
@@ -30,6 +34,7 @@ class Proc<string Name, list<SubtargetFeature> Features>
  : Processor<Name, NoItineraries, Features>;
 
 def : Proc<"generic", []>;
+def : Proc<"arc600", [FeatureARCompact]>;
 
 def ARC : Target {
   let InstructionSet = ARCInstrInfo;
