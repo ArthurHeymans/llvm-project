@@ -447,18 +447,19 @@ let isBranch = 1, isTerminator = 1 in {
   // Pseudo compare and branch.
   // After register allocation, this can expand into either a limited range
   // Compare and branch (BRcc), or into CMP + Bcc.
-  // At worst, this expands into 2 4-byte instructions.
+  // At worst, this expands into 2 4-byte instructions. Model the possible
+  // STATUS32 clobber before scheduling/sinking, not only after expansion.
   def BRcc_rr_p : PseudoInstARC<(outs),
                                 (ins btarget:$T, GPR32:$B, GPR32:$C, ccond:$cc),
                                 "pbr$cc\t$B, $C, $T",
                                 [(ARCbrcc bb:$T, i32:$B, i32:$C, imm32:$cc)]>
-                                { let Size = 8; }
+                                { let Size = 8; let Defs = [STATUS32]; }
 
   def BRcc_ru6_p : PseudoInstARC<(outs),
                                  (ins btarget:$T, GPR32:$B, i32imm:$C, ccond:$cc),
                                  "pbr$cc\t$B, $C, $T",
                                  [(ARCbrcc bb:$T, i32:$B, immU6:$C, imm32:$cc)]>
-                                 { let Size = 8; }
+                                 { let Size = 8; let Defs = [STATUS32]; }
 } // let isBranch, isTerminator
 
 // Unconditional Jump.

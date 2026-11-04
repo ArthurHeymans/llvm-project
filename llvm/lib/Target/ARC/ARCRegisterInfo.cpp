@@ -57,21 +57,13 @@ static void replaceFrameIndex(MachineBasicBlock::iterator II,
 
   if (MI.getOpcode() != ARC::GETFI && (Offset >= 256 || Offset < -256)) {
     // We need to use a scratch register to reach the far-away frame indexes.
-    BaseReg = RS->FindUnusedReg(&ARC::GPR32RegClass);
-    if (!BaseReg) {
-      // We can be sure that the scavenged-register slot is within the range
-      // of the load offset.
-      const TargetRegisterInfo *TRI =
-          MBB.getParent()->getSubtarget().getRegisterInfo();
-      BaseReg =
-          RS->scavengeRegisterBackwards(ARC::GPR32RegClass, II, false, SPAdj);
-      assert(BaseReg && "Register scavenging failed.");
-      LLVM_DEBUG(dbgs() << "Scavenged register " << printReg(BaseReg, TRI)
-                        << " for FrameReg=" << printReg(FrameReg, TRI)
-                        << "+Offset=" << Offset << "\n");
-      (void)TRI;
-      RS->setRegUsed(BaseReg);
-    }
+    // A register dead *after* MI may still carry its store value. The old
+    // FindUnusedReg fast path could choose that register, materialize the
+    // address into it, then store the address instead of the original value.
+    // The backwards scavenger also excludes MI's explicit/implicit operands.
+    BaseReg = RS->scavengeRegisterBackwards(ARC::GPR32RegClass, II, false, SPAdj);
+    assert(BaseReg && "Register scavenging failed.");
+    RS->setRegUsed(BaseReg);
     unsigned AddOpc = isUInt<6>(Offset) ? ARC::ADD_rru6 : ARC::ADD_rrlimm;
     BuildMI(MBB, II, DL, TII.get(AddOpc))
         .addReg(BaseReg, RegState::Define)
@@ -175,6 +167,10 @@ bool ARCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   int ObjSize = MF.getFrameInfo().getObjectSize(FrameIndex);
   int StackSize = MF.getFrameInfo().getStackSize();
   int LocalFrameSize = MF.getFrameInfo().getLocalFrameSize();
+  const bool AlignedLocal = FrameIndex >= 0 && hasStackRealignment(MF);
+  Register BaseFrameReg = AlignedLocal ? ARC::R25 : getFrameRegister(MF);
+  if (AlignedLocal)
+    Offset += StackSize;
 
   LLVM_DEBUG(dbgs() << "\nFunction         : " << MF.getName() << "\n");
   LLVM_DEBUG(dbgs() << "<--------->\n");
@@ -188,8 +184,7 @@ bool ARCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
 
   // Special handling of DBG_VALUE instructions.
   if (MI.isDebugValue()) {
-    Register FrameReg = getFrameRegister(MF);
-    MI.getOperand(FIOperandNum).ChangeToRegister(FrameReg, false /*isDef*/);
+    MI.getOperand(FIOperandNum).ChangeToRegister(BaseFrameReg, false /*isDef*/);
     MI.getOperand(FIOperandNum + 1).ChangeToImmediate(Offset);
     return false;
   }
@@ -211,13 +206,15 @@ bool ARCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
     Offset = StackSize + Offset;
     if (FrameIndex >= 0)
       assert((Offset >= 0 && Offset < StackSize) && "SP Offset not in bounds.");
+  } else if (AlignedLocal) {
+    assert((Offset >= 0 && Offset < StackSize) && "Aligned frame offset out of bounds.");
   } else {
     if (FrameIndex >= 0) {
       assert((Offset < 0 && -Offset <= StackSize) &&
              "FP Offset not in bounds.");
     }
   }
-  replaceFrameIndex(II, TII, Reg, getFrameRegister(MF), Offset, StackSize,
+  replaceFrameIndex(II, TII, Reg, BaseFrameReg, Offset, StackSize,
                     ObjSize, RS, SPAdj);
   return true;                  
 }

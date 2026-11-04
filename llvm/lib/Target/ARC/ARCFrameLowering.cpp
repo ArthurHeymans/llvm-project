@@ -129,6 +129,7 @@ void ARCFrameLowering::emitPrologue(MachineFunction &MF,
   unsigned StackSlotsUsedByFunclet = 0;
   bool SavedBlink = false;
   unsigned AlreadyAdjusted = 0;
+  const bool Realign = ST.getRegisterInfo()->hasStackRealignment(MF);
   if (MF.getFunction().isVarArg()) {
     // Add in the varargs area here first.
     LLVM_DEBUG(dbgs() << "Varargs\n");
@@ -147,6 +148,16 @@ void ARCFrameLowering::emitPrologue(MachineFunction &MF,
     BuildMI(MBB, MBBI, dl, TII->get(ARC::ST_AW_rs9))
         .addReg(ARC::SP, RegState::Define)
         .addReg(ARC::FP)
+        .addReg(ARC::SP)
+        .addImm(-4);
+    AlreadyAdjusted += 4;
+  }
+  if (Realign) {
+    // r25 is reserved and serves as a stable base for aligned local objects.
+    // Save it separately so this also works with save/restore funclets off.
+    BuildMI(MBB, MBBI, dl, TII->get(ARC::ST_AW_rs9))
+        .addReg(ARC::SP, RegState::Define)
+        .addReg(ARC::R25)
         .addReg(ARC::SP)
         .addImm(-4);
     AlreadyAdjusted += 4;
@@ -174,6 +185,8 @@ void ARCFrameLowering::emitPrologue(MachineFunction &MF,
   }
   if (AFI->MaxCallStackReq > 0)
     MFI.setStackSize(MFI.getStackSize() + AFI->MaxCallStackReq);
+  if (Realign)
+    MFI.setStackSize(alignTo(MFI.getStackSize(), MFI.getMaxAlign()));
   // We have already saved some of the stack...
   LLVM_DEBUG(dbgs() << "Adjusting stack by: "
                     << (MFI.getStackSize() - AlreadyAdjusted) << "\n");
@@ -190,12 +203,27 @@ void ARCFrameLowering::emitPrologue(MachineFunction &MF,
         .addImm(MFI.getStackSize());
   }
 
+  if (Realign) {
+    BuildMI(MBB, MBBI, dl, TII->get(ARC::AND_rrlimm), ARC::SP)
+        .addReg(ARC::SP)
+        .addImm(-static_cast<int64_t>(MFI.getMaxAlign().value()));
+    BuildMI(MBB, MBBI, dl, TII->get(ARC::MOV_rr), ARC::R25)
+        .addReg(ARC::SP);
+  }
+
   // Emit CFI records:
   // .cfi_def_cfa_offset StackSize
   // .cfi_offset fp, -StackSize
   // .cfi_offset blink, -StackSize+4
-  unsigned CFIIndex = MF.addFrameInst(
-      MCCFIInstruction::cfiDefCfaOffset(nullptr, MFI.getStackSize()));
+  if (Realign) {
+    unsigned Index = MF.addFrameInst(MCCFIInstruction::createDefCfaRegister(
+        nullptr, MRI->getDwarfRegNum(ARC::FP, true)));
+    BuildMI(MBB, MBBI, dl, TII->get(TargetOpcode::CFI_INSTRUCTION))
+        .addCFIIndex(Index)
+        .setMIFlags(MachineInstr::FrameSetup);
+  }
+  unsigned CFIIndex = MF.addFrameInst(MCCFIInstruction::cfiDefCfaOffset(
+      nullptr, Realign ? 0 : MFI.getStackSize()));
   BuildMI(MBB, MBBI, dl, TII->get(TargetOpcode::CFI_INSTRUCTION))
       .addCFIIndex(CFIIndex)
       .setMIFlags(MachineInstr::FrameSetup);
@@ -204,6 +232,15 @@ void ARCFrameLowering::emitPrologue(MachineFunction &MF,
   if (hasFP(MF)) {
     CFIIndex = MF.addFrameInst(MCCFIInstruction::createOffset(
         nullptr, MRI->getDwarfRegNum(ARC::FP, true), CurOffset));
+    BuildMI(MBB, MBBI, dl, TII->get(TargetOpcode::CFI_INSTRUCTION))
+        .addCFIIndex(CFIIndex)
+        .setMIFlags(MachineInstr::FrameSetup);
+    CurOffset -= 4;
+  }
+
+  if (Realign) {
+    CFIIndex = MF.addFrameInst(MCCFIInstruction::createOffset(
+        nullptr, MRI->getDwarfRegNum(ARC::R25, true), CurOffset));
     BuildMI(MBB, MBBI, dl, TII->get(TargetOpcode::CFI_INSTRUCTION))
         .addCFIIndex(CFIIndex)
         .setMIFlags(MachineInstr::FrameSetup);
@@ -245,6 +282,7 @@ void ARCFrameLowering::emitEpilogue(MachineFunction &MF,
   uint64_t StackSize = MF.getFrameInfo().getStackSize();
   bool SavedBlink = false;
   unsigned AmountAboveFunclet = 0;
+  const bool Realign = ST.getRegisterInfo()->hasStackRealignment(MF);
   // If we have variable sized frame objects, then we have to move
   // the stack pointer to a known spot (fp - StackSize).
   // Then, replace the frame pointer by (new) [sp,StackSize-4].
@@ -258,6 +296,8 @@ void ARCFrameLowering::emitEpilogue(MachineFunction &MF,
         .addImm(StackSize);
     AmountAboveFunclet += 4;
   }
+  if (Realign)
+    AmountAboveFunclet += 4;
 
   // Now, move the stack pointer to the bottom of the save area for the funclet.
   const std::vector<CalleeSavedInfo> &CSI = MFI.getCalleeSavedInfo();
@@ -305,6 +345,13 @@ void ARCFrameLowering::emitEpilogue(MachineFunction &MF,
   // Now, pop blink if necessary.
   if (SavedBlink) {
     BuildMI(MBB, MBBI, MBB.findDebugLoc(MBBI), TII->get(ARC::POP_S_BLINK));
+  }
+  if (Realign) {
+    BuildMI(MBB, MBBI, MBB.findDebugLoc(MBBI), TII->get(ARC::LD_AB_rs9))
+        .addReg(ARC::R25, RegState::Define)
+        .addReg(ARC::SP, RegState::Define)
+        .addReg(ARC::SP)
+        .addImm(4);
   }
   // Now, pop fp if necessary.
   if (hasFP(MF)) {
@@ -356,6 +403,10 @@ bool ARCFrameLowering::assignCalleeSavedSpillSlots(
     LLVM_DEBUG(dbgs() << "Creating fixed object (" << StackObj << ") for FP at "
                       << CurOffset << "\n");
     (void)StackObj;
+    CurOffset -= 4;
+  }
+  if (ST.getRegisterInfo()->hasStackRealignment(MF)) {
+    MFI.CreateFixedSpillStackObject(4, CurOffset, true);
     CurOffset -= 4;
   }
   if (MFI.hasCalls() || (UseSaveRestoreFunclet && Last > ARC::R14)) {

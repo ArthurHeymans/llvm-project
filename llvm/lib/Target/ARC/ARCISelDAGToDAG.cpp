@@ -111,7 +111,7 @@ bool ARCDAGToDAGISel::SelectAddrModeS9(SDValue Addr, SDValue &Base,
   }
 
   if (ConstantSDNode *RHS = dyn_cast<ConstantSDNode>(Addr.getOperand(1))) {
-    int32_t RHSC = RHS->getSExtValue();
+    int64_t RHSC = RHS->getSExtValue();
     if (Addr.getOpcode() == ISD::SUB)
       RHSC = -RHSC;
 
@@ -124,7 +124,8 @@ bool ARCDAGToDAGISel::SelectAddrModeS9(SDValue Addr, SDValue &Base,
       Base = CurDAG->getTargetFrameIndex(
           FI, TLI->getPointerTy(CurDAG->getDataLayout()));
     }
-    Offset = CurDAG->getTargetConstant(RHSC, SDLoc(Addr), MVT::i32);
+    Offset = CurDAG->getTargetConstant(static_cast<uint32_t>(RHSC),
+                                        SDLoc(Addr), MVT::i32);
     return true;
   }
   Base = Addr;
@@ -140,11 +141,12 @@ bool ARCDAGToDAGISel::SelectAddrModeFar(SDValue Addr, SDValue &Base,
     return false;
   }
   if (ConstantSDNode *RHS = dyn_cast<ConstantSDNode>(Addr.getOperand(1))) {
-    int32_t RHSC = RHS->getSExtValue();
+    int64_t RHSC = RHS->getSExtValue();
     if (Addr.getOpcode() == ISD::SUB)
       RHSC = -RHSC;
     Base = Addr.getOperand(0);
-    Offset = CurDAG->getTargetConstant(RHSC, SDLoc(Addr), MVT::i32);
+    Offset = CurDAG->getTargetConstant(static_cast<uint32_t>(RHSC),
+                                        SDLoc(Addr), MVT::i32);
     return true;
   }
   return false;
