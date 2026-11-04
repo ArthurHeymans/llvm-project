@@ -36,6 +36,7 @@ class immC<int BSz> : Operand<i32>, PatLeaf<(imm),
 }
 
 def MEMii : Operand<i32> {
+  let EncoderMethod = "getAbsoluteMemEncoding";
   let MIOperandInfo = (ops i32imm, i32imm);
 }
 
@@ -43,16 +44,19 @@ def MEMrs9 : Operand<iAny> {
   let MIOperandInfo = (ops GPR32:$B, immS<9>:$S9);
   let PrintMethod = "printMemOperandRI";
   let DecoderMethod = "DecodeMEMrs9";
+  let EncoderMethod = "getMemS9Encoding";
 }
 
 def MEMrlimm : Operand<iAny> {
   let MIOperandInfo = (ops GPR32:$B, i32imm:$LImm);
   let PrintMethod = "printMemOperandRI";
   let DecoderMethod = "DecodeMEMrlimm";
+  let EncoderMethod = "getMemLImmEncoding";
 }
 
 def GPR32Reduced : Operand<iAny> {
   let DecoderMethod = "DecodeGBR32ShortRegister";
+  let EncoderMethod = "getCompactRegEncoding";
 }
 
 // Helper classes for load/store instructions
@@ -155,7 +159,7 @@ class PseudoInstARC<dag outs, dag ins, string asmstr, list<dag> pattern>
 class F32_BR<bits<5> major, dag outs, dag ins, bit b16, string asmstr,
              list<dag> pattern> :
   InstARC<4, outs, ins, asmstr, pattern> {
-  bit N;
+  bit N = 0;
 
   let Inst{31-27} = major;
   let Inst{16} = b16;
@@ -223,7 +227,7 @@ class F32_BR1_BCC<dag outs, dag ins, string asmstr, bit IsU6,
   bits<3> cc;
   bits<6> B;
   bits<6> C;
-  bit N;
+  bit N = 0;
   bits<9> S9; // 2-byte aligned 9-bit byte-offset.
 
   let Inst{31-27} = 0b00001;
@@ -521,6 +525,8 @@ class F32_LD_LIMM<bit x, bit di, bits<2> zz, dag outs, dag ins,
   bits<6> LImmReg = 0b111110;
   bits<6> A;
   bits<32> LImm;
+  bits<32> addr;
+  let LImm = addr;
 
   let Inst{63-32} = LImm;
   let Inst{31-27} = 0b00010;
@@ -611,6 +617,8 @@ class F32_ST_LIMM<bit di, bits<2> zz, dag outs, dag ins,
   bits<6> LImmReg = 0b111110;
   bits<6> C;
   bits<32> LImm;
+  bits<32> addr;
+  let LImm = addr;
 
   let Inst{63-32} = LImm;
   let Inst{31-27} = 0b00011;
@@ -977,6 +985,7 @@ def brccond : Operand<i32> {
 // Branch/call targets of different offset sizes.
 class BCTarget<ValueType vt> : Operand<vt> {
   let OperandType = "OPERAND_PCREL";
+  let EncoderMethod = "getBranchEncoding";
 }
 
 def btarget : BCTarget<OtherVT>;

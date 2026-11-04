@@ -3,6 +3,7 @@ add_llvm_component_group(ARC)
 set(LLVM_TARGET_DEFINITIONS ARC.td)
 
 tablegen(LLVM ARCGenAsmWriter.inc -gen-asm-writer)
+tablegen(LLVM ARCGenMCCodeEmitter.inc -gen-emitter)
 tablegen(LLVM ARCGenCallingConv.inc -gen-callingconv)
 tablegen(LLVM ARCGenDAGISel.inc -gen-dag-isel)
 tablegen(LLVM ARCGenDisassemblerTables.inc -gen-disassembler)
@@ -26,6 +27,7 @@ add_llvm_target(ARCCodeGen
   ARCOptAddrMode.cpp
   ARCRegisterInfo.cpp
   ARCSelectionDAGInfo.cpp
+  ARCShortenImmediates.cpp
   ARCSubtarget.cpp
   ARCTargetMachine.cpp
 

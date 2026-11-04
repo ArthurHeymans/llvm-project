@@ -81,7 +81,12 @@ bool ARCPassConfig::addInstSelector() {
   return false;
 }
 
-void ARCPassConfig::addPreEmitPass() { addPass(createARCBranchFinalizePass()); }
+void ARCPassConfig::addPreEmitPass() {
+  // Match GAS's immediate-form choices before computing branch reach, keeping
+  // instruction descriptors and actual object sizes consistent in both paths.
+  addPass(createARCShortenImmediatesPass());
+  addPass(createARCBranchFinalizePass());
+}
 
 void ARCPassConfig::addPreRegAlloc() {
     addPass(createARCExpandPseudosPass());

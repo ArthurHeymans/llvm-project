@@ -225,6 +225,7 @@ multiclass ArcBinaryInst<bits<5> major, bits<6> mincode,
 // Special multivariant GEN4 DOP format instruction that take 2 registers.
 // This is the class that is used for various comparison instructions.
 multiclass ArcSpecialDOPInst<bits<6> subop, string opasm, bit F> {
+  let A = 0 in {
   def _rr : F32_DOP_RR<0b00100, subop, F, (outs), (ins GPR32:$B, GPR32:$C),
                !strconcat(opasm, "\t$B, $C"),
                []>;
@@ -237,6 +238,7 @@ multiclass ArcSpecialDOPInst<bits<6> subop, string opasm, bit F> {
                (ins GPR32:$B, i32imm:$LImm),
                !strconcat(opasm, "\t$B, $LImm"),
                []>;
+  }
 }
 
 // Generic 2-operand unary instructions.
@@ -275,10 +277,16 @@ def AuxReg : Operand<i32>;
 
 def LR_rs12 : F32_SOP_RS12<0b00100, 0b101010, 0,
                            (outs GPR32:$B), (ins AuxReg:$C),
-                           "lr\t$B, [$C]", []>;
+                           "lr\t$B, [$C]", []> {
+  bits<12> C;
+  let S12 = C;
+}
 def LR_ru6 : F32_SOP_RU6<0b00100, 0b101010, 0,
                          (outs GPR32:$B), (ins AuxReg:$C),
-                         "lr\t$B, [$C]", []>;
+                         "lr\t$B, [$C]", []> {
+  bits<6> C;
+  let U6 = C;
+}
 
 def: Pat<(i32 readcyclecounter), (LR_rs12 0x21) >;  // read timer
 
@@ -355,6 +363,9 @@ def : Pat<(sext_inreg i32:$a, i16), (SEXH_rr i32:$a)>;
 // Comparison instruction definition
 let isCompare = 1, Defs = [STATUS32] in {
 defm CMP : ArcSpecialDOPInst<0b001100, "cmp", 1>;
+def CMP_rs12 : F32_DOP_RS12<0b00100, 0b001100, 1,
+                            (outs), (ins GPR32:$B, immS<12>:$S12),
+                            "cmp\t$B, $S12", []>;
 }
 
 def cmp : PatFrag<(ops node:$op1, node:$op2), (ARCcmp $op1, $op2)>;
@@ -370,6 +381,7 @@ def MOV_rs12 : F32_DOP_RS12<0b00100, 0b001010, 0,
                  [(set GPR32:$B, immS<12>:$S12)]>;
 }
 
+let A = 0 in {
 def MOV_rr : F32_DOP_RR<0b00100, 0b001010, 0,
                 (outs GPR32:$B), (ins GPR32:$C),
                 "mov\t$B, $C", []>;
@@ -389,6 +401,8 @@ def MOV_f_ru6 : F32_DOP_RU6<0b00100, 0b001010, 1,
   let Defs = [STATUS32];
 }
 
+} // let A = 0
+
 def cmov : PatFrag<(ops node:$op1, node:$op2, node:$cc),
                    (ARCcmov $op1, $op2, $cc)>;
 let Uses = [STATUS32], isAsCheapAsAMove = 1, isPredicable=1,
@@ -400,12 +414,17 @@ let Uses = [STATUS32], isAsCheapAsAMove = 1, isPredicable=1,
 
   def MOV_cc_ru6 : F32_DOP_CC_RU6<0b00100, 0b001010, 0,
                  (outs GPR32:$B), (ins u6:$C, CCOp:$cc, GPR32:$B2),
-                 "mov.$cc\t$B, $C", []>;
+                 "mov.$cc\t$B, $C", []> {
+    bits<6> C;
+    let U6 = C;
+  }
 
   def MOV_cc_f_ru6 : F32_DOP_CC_RU6<0b00100, 0b001010, 1,
                     (outs GPR32:$B), (ins u6:$C, CCOp:$cc, GPR32:$B2),
                     "mov.$cc.f\t$B, $C", []> {
     let Defs = [STATUS32];
+    bits<6> C;
+    let U6 = C;
   }
 }
 
@@ -468,12 +487,18 @@ let isBranch = 1, isTerminator = 1, isBarrier = 1 in {
   let isIndirectBranch = 1 in
   def J :  F32_DOP_RR<0b00100, 0b100000, 0,
                       (outs), (ins GPR32:$C),
-                      "j\t[$C]", [(brind i32:$C)]>;
+                      "j\t[$C]", [(brind i32:$C)]> {
+    let A = 0;
+    let B = 0;
+  }
 
   // Direct.
   def J_LImm : F32_DOP_RLIMM<0b00100, 0b100000, 0,
                              (outs), (ins i32imm:$LImm),
-                             "j\t$LImm", []>;
+                             "j\t$LImm", []> {
+    let A = 0;
+    let B = 0;
+  }
 }
 
 // Call instructions.
@@ -485,11 +510,17 @@ let isCall = 1, isBarrier = 1, Defs = [BLINK], Uses = [SP] in {
   // Indirect unconditional call.
   let isIndirectBranch = 1 in
   def JL : F32_DOP_RR<0b00100, 0b100010, 0, (outs), (ins GPR32:$C),
-                     "jl\t[$C]", [(ARCJumpLink i32:$C)]>;
+                     "jl\t[$C]", [(ARCJumpLink i32:$C)]> {
+    let A = 0;
+    let B = 0;
+  }
 
   // Direct unconditional call.
   def JL_LImm : F32_DOP_RLIMM<0b00100, 0b100010, 0, (outs), (ins i32imm:$LImm),
-                              "jl\t$LImm", []>;
+                              "jl\t$LImm", []> {
+    let A = 0;
+    let B = 0;
+  }
 } // let isCall, isBarrier, Defs, Uses
 
 // Pattern to generate BL instruction.
@@ -564,6 +595,11 @@ class COMPACT_MOV_S :
 }
 
 def COMPACT_MOV_S_limm : COMPACT_MOV_S {
+  let OutOperandList = (outs GPR32Reduced:$g);
+  let InOperandList = (ins i32imm:$LImm);
+  let AsmString = "mov_s\t$g, $LImm";
+  bits<3> g;
+  let Inst{10-8} = g;
   bits<32> LImm;
   let Inst{47-16} = LImm;
 
@@ -940,7 +976,7 @@ foreach di = [NoCC, UncachedCC] in {
 // 32-bit loads.
 def : Pat<(load AddrModeS9:$addr), (LD_rs9 AddrModeS9:$addr)>;
 def : Pat<(load AddrModeImm:$addr), (LD_limm AddrModeImm:$addr)>;
-def : Pat<(load AddrModeFar:$addr), (LD_rs9 AddrModeFar:$addr)>;
+def : Pat<(load AddrModeFar:$addr), (LD_rlimm AddrModeFar:$addr)>;
 
 // 16-bit loads
 def : Pat<(zextloadi16 AddrModeS9:$addr), (LDH_rs9 AddrModeS9:$addr)>;

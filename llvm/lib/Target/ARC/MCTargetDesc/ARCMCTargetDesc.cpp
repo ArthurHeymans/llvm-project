@@ -15,7 +15,11 @@
 #include "ARCMCAsmInfo.h"
 #include "ARCTargetStreamer.h"
 #include "TargetInfo/ARCTargetInfo.h"
+#include "llvm/BinaryFormat/ELF.h"
+#include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCDwarf.h"
+#include "llvm/MC/MCELFObjectWriter.h"
+#include "llvm/MC/MCELFStreamer.h"
 #include "llvm/MC/MCInstrInfo.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCSubtargetInfo.h"
@@ -58,7 +62,8 @@ static MCAsmInfo *createARCMCAsmInfo(const MCRegisterInfo &MRI,
   MCAsmInfo *MAI = new ARCMCAsmInfo(TT);
 
   // Initial state of the frame pointer is SP.
-  MCCFIInstruction Inst = MCCFIInstruction::cfiDefCfa(nullptr, ARC::SP, 0);
+  MCCFIInstruction Inst = MCCFIInstruction::cfiDefCfa(
+      nullptr, MRI.getDwarfRegNum(ARC::SP, true), 0);
   MAI->addInitialFrameState(Inst);
 
   return MAI;
@@ -81,6 +86,16 @@ static MCTargetStreamer *createTargetAsmStreamer(MCStreamer &S,
   return new ARCTargetStreamer(S);
 }
 
+static MCTargetStreamer *createTargetObjectStreamer(MCStreamer &S,
+                                                     const MCSubtargetInfo &STI) {
+  if (!STI.getFeatureBits()[ARC::FeatureARCompact])
+    report_fatal_error("native ARC objects currently require ARC600");
+  auto &ELFStreamer = static_cast<MCELFStreamer &>(S);
+  ELFStreamer.getWriter().setELFHeaderEFlags(ELF::E_ARC_MACH_ARC600 |
+                                           ELF::E_ARC_OSABI_V4);
+  return new ARCTargetStreamer(S);
+}
+
 // Force static initialization.
 extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeARCTargetMC() {
   // Register the MC asm info.
@@ -99,6 +114,11 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeARCTargetMC() {
 
   // Register the MCInstPrinter
   TargetRegistry::RegisterMCInstPrinter(TheARCTarget, createARCMCInstPrinter);
+
+  TargetRegistry::RegisterMCCodeEmitter(TheARCTarget, createARCMCCodeEmitter);
+  TargetRegistry::RegisterMCAsmBackend(TheARCTarget, createARCAsmBackend);
+  TargetRegistry::RegisterObjectTargetStreamer(TheARCTarget,
+                                               createTargetObjectStreamer);
 
   TargetRegistry::RegisterAsmTargetStreamer(TheARCTarget,
                                             createTargetAsmStreamer);

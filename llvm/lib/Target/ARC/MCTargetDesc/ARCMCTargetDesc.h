@@ -14,10 +14,23 @@
 #define LLVM_LIB_TARGET_ARC_MCTARGETDESC_ARCMCTARGETDESC_H
 
 #include "llvm/Support/DataTypes.h"
+#include <memory>
 
 namespace llvm {
 
 class Target;
+class MCAsmBackend;
+class MCCodeEmitter;
+class MCContext;
+class MCInstrInfo;
+class MCObjectTargetWriter;
+class MCRegisterInfo;
+class MCSubtargetInfo;
+class MCTargetOptions;
+MCCodeEmitter *createARCMCCodeEmitter(const MCInstrInfo &, MCContext &);
+MCAsmBackend *createARCAsmBackend(const Target &, const MCSubtargetInfo &,
+                                const MCRegisterInfo &, const MCTargetOptions &);
+std::unique_ptr<MCObjectTargetWriter> createARCELFObjectWriter(uint8_t OSABI);
 
 } // end namespace llvm
 
