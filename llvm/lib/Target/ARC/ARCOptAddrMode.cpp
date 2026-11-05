@@ -258,11 +258,11 @@ MachineInstr *ARCOptAddrMode::tryToCombine(MachineInstr &Ldst) {
     if (Result == &Add)
       Result = Result->getNextNode();
 
-    fixPastUses(Uses, B, Incr);
+    unsigned NewBaseReg = Add.getOperand(0).getReg();
+    fixPastUses(Uses, NewBaseReg, Incr);
 
     int NewOpcode = ARC::getPostIncOpcode(Ldst.getOpcode());
     assert(NewOpcode > 0 && "No postincrement form found");
-    unsigned NewBaseReg = Add.getOperand(0).getReg();
     changeToAddrMode(Ldst, NewOpcode, NewBaseReg, Add.getOperand(2));
     Add.eraseFromParent();
 
@@ -357,12 +357,24 @@ bool ARCOptAddrMode::canFixPastUses(const ArrayRef<MachineInstr *> &Uses,
   for (MachineInstr *MI : Uses) {
     int64_t Dummy;
     if (isAddConstantOp(*MI, Dummy)) {
-      if (isValidIncrementOffset(Dummy + NewOffset))
+      if (isValidIncrementOffset(Dummy - NewOffset))
         continue;
       return false;
     }
-    if (isLoadStoreThatCanHandleDisplacement(AII, *MI, -NewOffset))
+    if (isLoadStoreThatCanHandleDisplacement(AII, *MI, -NewOffset)) {
+      unsigned BasePos, OffPos;
+      AII->getBaseAndOffsetPosition(*MI, BasePos, OffPos);
+      const MachineOperand &AddressBase = MI->getOperand(BasePos);
+      if (!AddressBase.isReg() || AddressBase.getReg() != BaseReg)
+        return false;
+      // A stored pointer value cannot be repaired by changing an address
+      // displacement. Likewise reject any second non-address use of BaseReg.
+      for (const MachineOperand &MO : MI->operands())
+        if (MO.isReg() && MO.isUse() && MO.getReg() == BaseReg &&
+            &MO != &AddressBase)
+          return false;
       continue;
+    }
     LLVM_DEBUG(dbgs() << "Instruction cannot handle displacement " << -NewOffset
                       << ": " << *MI);
     return false;
@@ -376,23 +388,27 @@ void ARCOptAddrMode::fixPastUses(ArrayRef<MachineInstr *> Uses,
   for (MachineInstr *MI : Uses) {
     int64_t Amount;
     unsigned BasePos, OffPos;
+    // NewBase is the post-increment result: old_base + NewOffset.
+    // Rebase each use independently; accumulating offsets across uses changes
+    // unrelated addresses and using the old base defeats the compensation.
+    int64_t AdjustedOffset;
     if (isAddConstantOp(*MI, Amount)) {
-      NewOffset += Amount;
-      assert(isValidIncrementOffset(NewOffset) &&
+      AdjustedOffset = Amount - NewOffset;
+      assert(isValidIncrementOffset(AdjustedOffset) &&
              "New offset won't fit into ADD instr");
       BasePos = 1;
       OffPos = 2;
     } else if (AII->getBaseAndOffsetPosition(*MI, BasePos, OffPos)) {
       MachineOperand &MO = MI->getOperand(OffPos);
       assert(MO.isImm() && "expected immediate operand");
-      NewOffset += MO.getImm();
-      assert(isValidLoadStoreOffset(NewOffset) &&
+      AdjustedOffset = MO.getImm() - NewOffset;
+      assert(isValidLoadStoreOffset(AdjustedOffset) &&
              "New offset won't fit into LD/ST");
     } else
       llvm_unreachable("unexpected instruction");
 
     MI->getOperand(BasePos).setReg(NewBase);
-    MI->getOperand(OffPos).setImm(NewOffset);
+    MI->getOperand(OffPos).setImm(AdjustedOffset);
   }
 }
 
